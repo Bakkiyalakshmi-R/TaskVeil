@@ -112,10 +112,12 @@ def seed_mailbox(db: Session, session_id: str) -> None:
         )
 
 
-def list_emails(db: Session, session_id: str, folder: str | None = None) -> list[EmailMessage]:
+def list_emails(db: Session, session_id: str, folder: str | None = None, is_simulated: bool | None = None) -> list[EmailMessage]:
     q = select(EmailMessage).where(EmailMessage.session_id == session_id)
     if folder:
         q = q.where(EmailMessage.folder == folder)
+    if is_simulated is not None:
+        q = q.where(EmailMessage.is_simulated.is_(is_simulated))
     return list(db.scalars(q.order_by(EmailMessage.received_at.desc())).all())
 
 

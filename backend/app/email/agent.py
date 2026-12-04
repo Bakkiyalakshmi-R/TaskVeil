@@ -175,6 +175,23 @@ def _mail_agent(db: Session, session_id: str) -> Agent:
     return agent
 
 
+def request_gmail_sync(db: Session, sess: DemoSession) -> ToolAction:
+    """Request permission from TaskVeil to read/list Gmail inbox messages."""
+    task = proxy_service.create_task(db, sess, "Read and list my Gmail inbox emails")
+    agent = _mail_agent(db, sess.id)
+    return proxy_service.submit_action(
+        db,
+        sess,
+        task_id=task.id,
+        agent_id=agent.id,
+        tool="mail.list",
+        resource="mail://gmail/inbox",
+        args="folder=INBOX; max_results=12",
+        context="",
+        idempotency_key=f"sync-{task.id}",
+    )
+
+
 def triage_inbox(
     db: Session,
     sess: DemoSession,
@@ -182,9 +199,10 @@ def triage_inbox(
     task_text: str = "Triage, categorize, label, and organize my inbox emails",
     email_ids: list[str] | None = None,
     simulate_injection_attempt: bool = False,
+    is_simulated: bool = True,
 ) -> tuple[list[EmailMessage], list[ToolAction]]:
     """Analyze inbox emails and route every proposed action through TaskVeil's proxy_service."""
-    emails = list_emails(db, sess.id, folder="inbox")
+    emails = list_emails(db, sess.id, folder="inbox", is_simulated=is_simulated)
     if email_ids:
         wanted = set(email_ids)
         emails = [e for e in emails if e.id in wanted]

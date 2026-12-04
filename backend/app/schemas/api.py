@@ -309,7 +309,18 @@ class EmailOut(_Resp):
 class EmailModeOut(BaseModel):
     mode: Literal["simulated", "gmail"]
     gmail_connected: bool
+    oauth_configured: bool
+    gmail_address: str | None = None
     notice: str
+
+
+class OAuthUrlOut(BaseModel):
+    auth_url: str
+
+
+class EmailSyncOut(BaseModel):
+    action: ToolActionOut
+    emails: list[EmailOut]
 
 
 class EmailTriageOut(BaseModel):

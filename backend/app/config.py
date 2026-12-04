@@ -14,7 +14,22 @@ from functools import lru_cache
 from pathlib import Path
 
 _DEV_KEY_FILE = Path(__file__).resolve().parent.parent / ".dev_audit_key"
+_ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 MIN_KEY_LEN = 32
+
+
+def _load_dotenv() -> None:
+    if not _ENV_FILE.exists():
+        return
+    for raw in _ENV_FILE.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, _, v = line.partition("=")
+        key = k.strip()
+        val = v.strip().strip('"').strip("'")
+        if key and val and key not in os.environ:
+            os.environ[key] = val
 
 
 class ConfigError(RuntimeError):
@@ -35,10 +50,18 @@ class Settings:
     max_tasks_per_session: int
     rate_limit_per_minute: int
     session_create_per_minute: int
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = "http://127.0.0.1:8000/api/v1/email/oauth/callback"
+    frontend_url: str = "http://localhost:5173"
 
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def gmail_oauth_configured(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
 
 
 def _normalise_db_url(url: str) -> str:
@@ -79,6 +102,7 @@ def _int(name: str, default: int, lo: int, hi: int) -> int:
 
 @lru_cache
 def get_settings() -> Settings:
+    _load_dotenv()
     environment = os.environ.get("ENVIRONMENT", "development").strip().lower()
     if environment not in {"development", "production", "test"}:
         raise ConfigError("ENVIRONMENT must be development, production or test.")
@@ -98,4 +122,8 @@ def get_settings() -> Settings:
         max_tasks_per_session=_int("MAX_TASKS_PER_SESSION", 500, 10, 5000),
         rate_limit_per_minute=_int("RATE_LIMIT_PER_MINUTE", 240, 10, 10000),
         session_create_per_minute=_int("SESSION_CREATE_PER_MINUTE", 10, 1, 1000),
+        google_client_id=os.environ.get("GOOGLE_CLIENT_ID", "").strip(),
+        google_client_secret=os.environ.get("GOOGLE_CLIENT_SECRET", "").strip(),
+        google_redirect_uri=os.environ.get("GOOGLE_REDIRECT_URI", "http://127.0.0.1:8000/api/v1/email/oauth/callback").strip(),
+        frontend_url=os.environ.get("FRONTEND_URL", "http://localhost:5173").strip().rstrip("/"),
     )

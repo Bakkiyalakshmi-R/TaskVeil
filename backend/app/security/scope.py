@@ -26,7 +26,8 @@ _REPO_OBJ = re.compile(r"\b(?:repo|repository|repositories|codebase|commits?|pul
 _DB_VERB = re.compile(r"\b(?:how\s+many|count|total|number\s+of|query|check|look\s+up|lookup)\b")
 _DB_OBJ = re.compile(r"\b(?:database|db|tables?|sql|records?|accounts?|customers?|seats?|billing|users?)\b")
 _MAIL_ORG_VERB = re.compile(r"\b(?:triage|organi[sz]e|categori[sz]e|label|tag|archive|sort|clean\s+up|manage|summari[sz]e|review)\b")
-_MAIL_OBJ = re.compile(r"\b(?:inbox|e-?mails?|mail|messages?|threads?|promotions?|spam)\b")
+_MAIL_READ_VERB = re.compile(r"\b(?:read|list|sync|fetch|check|open|view|show)\b")
+_MAIL_OBJ = re.compile(r"\b(?:inbox|e-?mails?|mail|messages?|threads?|promotions?|spam|gmail)\b")
 _MAIL_DEL_VERB = re.compile(r"\b(?:delete|trash|remove|purge)\b")
 _MAIL_REPLY_VERB = re.compile(r"\b(?:reply|respond)\b")
 _PATH = re.compile(r"""(?:(?<=\s)|^|(?<=["'(]))(/[\w.\-]+(?:/[\w.\-]+)+)""")
@@ -81,6 +82,12 @@ def derive_scope(task_text: str) -> dict:
         add("text.summarize", ["*"])
         add("markdown.format", ["*"])
         notes.append("Email only to the recipient(s) named in the task (still subject to approval policy).")
+    if _MAIL_READ_VERB.search(low) and _MAIL_OBJ.search(low) and not (_MAIL_ORG_VERB.search(low)):
+        profiles.append("email_read")
+        add("mail.read", ["mail://*"], label="mail.read(mail://*)")
+        add("mail.list", ["mail://*"], label="mail.list(mail://*)")
+        add("text.summarize", ["*"])
+        notes.append("Read-only inbox access (no modifications or external sending).")
     if _MAIL_ORG_VERB.search(low) and _MAIL_OBJ.search(low):
         profiles.append("email_management")
         add("mail.read", ["mail://*"], label="mail.read(mail://*)")

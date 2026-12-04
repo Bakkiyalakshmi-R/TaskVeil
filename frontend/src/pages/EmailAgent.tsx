@@ -1,6 +1,6 @@
-import { Archive, Bell, Bot, Forward, Mail, Plus, Reply, Send, ShieldAlert, Sparkles, Tag, Trash2 } from 'lucide-react'
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Archive, Bell, Bot, Forward, Link2, Mail, Plus, RefreshCw, Reply, Send, ShieldAlert, Sparkles, Tag, Trash2, Unlink } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { DecisionBadge, RiskText } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { PageBody, PageHeader } from '../components/ui/PageHeader'
@@ -22,6 +22,7 @@ const categoryStyle: Record<EmailCategory, string> = {
 const field = 'w-full border border-stone bg-white px-3 py-2 text-sm'
 
 export function EmailAgent() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [folder, setFolder] = useState<'inbox' | 'sent' | 'archived' | 'trash'>('inbox')
   const mode = useAsync(() => api.email.mode(), [])
   const emails = useAsync(() => api.email.list(folder), [folder])
@@ -30,8 +31,30 @@ export function EmailAgent() {
   const [taskText, setTaskText] = useState('Triage, categorize, label, and organize my inbox emails')
   const [simInject, setSimInject] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(() => {
+    const gErr = searchParams.get('gmail_error')
+    return gErr ? `Google OAuth error: ${gErr}` : null
+  })
   const [gatewayFeed, setGatewayFeed] = useState<ToolAction[]>([])
+
+  const reloadMode = mode.reload
+  const reloadEmails = emails.reload
+  useEffect(() => {
+    const gErr = searchParams.get('gmail_error')
+    const gOk = searchParams.get('gmail')
+    if (gErr) {
+      setSearchParams({}, { replace: true })
+    } else if (gOk === 'connected') {
+      setSearchParams({}, { replace: true })
+      api.email.sync()
+        .then((res) => {
+          setGatewayFeed((prev) => [res.action, ...prev].slice(0, 20))
+          reloadMode()
+          reloadEmails()
+        })
+        .catch((e) => setError(e instanceof Error ? e.message : 'Failed to sync Gmail inbox.'))
+    }
+  }, [searchParams, setSearchParams, reloadMode, reloadEmails])
 
   // Compose / Forward / Reply state
   const [replyDraft, setReplyDraft] = useState('')
@@ -115,29 +138,68 @@ export function EmailAgent() {
       emails.reload()
     })
 
+  const connectGmail = () =>
+    guard(async () => {
+      const { auth_url } = await api.email.oauthStart()
+      window.location.href = auth_url
+    })
+
+  const syncGmail = () =>
+    guard(async () => {
+      const res = await api.email.sync()
+      setGatewayFeed((prev) => [res.action, ...prev].slice(0, 20))
+      emails.reload()
+    })
+
+  const disconnectGmail = () =>
+    guard(async () => {
+      await api.email.oauthDisconnect()
+      mode.reload()
+      emails.reload()
+    })
+
   return (
     <>
       <PageHeader
         title="AI Email Managing Agent"
         subtitle="Categorizes, prioritizes, summarizes, drafts replies, and detects reminders — while TaskVeil enforces every action."
         aside={
-          <div className="flex items-center gap-2">
-            <span className="border border-stone bg-white px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-muted">
-              {mode.data?.mode === 'gmail' ? 'Gmail API (Sandboxed)' : 'Simulated Mailbox'}
-            </span>
-            <Button variant="outline" onClick={() => setShowNewEmail((v) => !v)} icon={<Plus size={14} />}>
-              Simulate Incoming Email
-            </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {mode.data?.gmail_connected ? (
+              <>
+                <span className="border border-green-ink bg-sage px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-green-ink">
+                  LIVE GMAIL: {mode.data.gmail_address}
+                </span>
+                <Button variant="dark" disabled={busy} onClick={() => void syncGmail()} icon={<RefreshCw size={14} />}>
+                  Sync Gmail
+                </Button>
+                <Button variant="outline" disabled={busy} onClick={() => void disconnectGmail()} icon={<Unlink size={14} />}>
+                  Disconnect
+                </Button>
+              </>
+            ) : (
+              <>
+                <span className="border border-stone bg-white px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-muted">
+                  DEMO MODE (SIMULATED)
+                </span>
+                <Button variant="dark" disabled={busy} onClick={() => void connectGmail()} icon={<Link2 size={14} />}>
+                  Connect Gmail
+                </Button>
+                <Button variant="outline" onClick={() => setShowNewEmail((v) => !v)} icon={<Plus size={14} />}>
+                  Simulate Incoming Email
+                </Button>
+              </>
+            )}
           </div>
         }
       />
 
       <PageBody>
         {mode.data && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border border-stone bg-ivory px-4 py-2.5 text-xs">
+          <div className={`flex flex-wrap items-center justify-between gap-2 border px-4 py-2.5 text-xs ${mode.data.gmail_connected ? 'border-green-ink bg-sage/40' : 'border-stone bg-ivory'}`}>
             <span className="flex items-center gap-2">
-              <ShieldAlert size={14} className="text-amber-ink" />
-              <strong>Execution Mode:</strong> {mode.data.notice}
+              <ShieldAlert size={14} className={mode.data.gmail_connected ? 'text-green-ink' : 'text-amber-ink'} />
+              <strong>{mode.data.gmail_connected ? 'Live Gmail Mode:' : 'Fallback Demo Mode:'}</strong> {mode.data.notice}
             </span>
             <span className="font-mono text-[11px] text-muted">Agent has ZERO OAuth tokens · Gateway: /api/v1/actions</span>
           </div>
@@ -244,6 +306,9 @@ export function EmailAgent() {
                         </span>
                       )}
                       {e.priority && <RiskText risk={e.priority} />}
+                      <span className={`border px-1.5 py-0.5 font-mono text-[10px] uppercase ${e.is_simulated ? 'border-stone text-muted' : 'border-green-ink/40 bg-sage text-green-ink'}`}>
+                        {e.is_simulated ? 'SIMULATED' : 'GMAIL'}
+                      </span>
                       {e.labels.filter((l) => l !== e.category).map((l) => (
                         <span key={l} className="border border-stone px-1.5 py-0.5 font-mono text-[10px] text-muted">{l}</span>
                       ))}

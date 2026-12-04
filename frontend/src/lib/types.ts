@@ -175,7 +175,14 @@ export interface EmailMessage {
 export interface EmailMode {
   mode: 'simulated' | 'gmail'
   gmail_connected: boolean
+  oauth_configured: boolean
+  gmail_address?: string | null
   notice: string
+}
+
+export interface EmailSyncResult {
+  action: ToolAction
+  emails: EmailMessage[]
 }
 
 export interface EmailTriageResult {

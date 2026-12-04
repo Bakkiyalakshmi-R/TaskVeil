@@ -6,10 +6,11 @@ Nothing else in the application imports this module; a test enforces that.
 from __future__ import annotations
 
 import re
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.db.models import EmailMessage
+from app.db.models import EmailMessage, PendingMailDispatch
+from app.email import gmail_connector
 
 _FIXTURE_FILES = {
     "/docs/project_report.pdf": "Q4 project report (fixture, 4 pages)",
@@ -53,33 +54,91 @@ def execute(tool: str, resource: str) -> str:
     return "No simulated executor for this tool; nothing was executed"
 
 
-def apply_mailbox_effect(db: Session, session_id: str, tool: str, resource: str, args: str) -> None:
-    """Apply simulated mailbox state changes ONLY after TaskVeil proxy authorization."""
+def apply_mailbox_effect(db: Session, session_id: str, action_id: str, tool: str, resource: str, args: str) -> str:
+    """Apply mailbox state changes ONLY after TaskVeil proxy authorization.
+
+    Returns 'gmail' if executed against the real Gmail API, or 'simulated' for the local sandbox.
+    """
+    cred = gmail_connector.get_credential(db, session_id)
+    gmail_live = bool(cred is not None and cred.connected)
+
+    if tool == "mail.list":
+        if gmail_live:
+            gmail_connector.sync_inbox(db, session_id)
+            return "gmail"
+        return "simulated"
+
     m_id = _KV_EMAIL_ID.search(args or "")
     email_id = m_id.group(1) if m_id else (resource.rsplit("/", 1)[-1] if resource.startswith("mail://") else "")
     msg = db.scalar(select(EmailMessage).where(EmailMessage.id == email_id, EmailMessage.session_id == session_id)) if email_id else None
 
     if tool == "mail.archive" and msg is not None:
+        if gmail_live and msg.gmail_message_id and not msg.is_simulated:
+            gmail_connector.archive_message(db, session_id, msg.gmail_message_id)
+            msg.folder = "archived"
+            return "gmail"
         msg.folder = "archived"
-    elif tool == "mail.delete" and msg is not None:
+        return "simulated"
+
+    if tool == "mail.delete" and msg is not None:
+        if gmail_live and msg.gmail_message_id and not msg.is_simulated:
+            gmail_connector.trash_message(db, session_id, msg.gmail_message_id)
+            msg.folder = "trash"
+            return "gmail"
         msg.folder = "trash"
-    elif tool == "mail.label" and msg is not None:
+        return "simulated"
+
+    if tool == "mail.label" and msg is not None:
         m_lbl = _KV_LABEL.search(args or "")
         lbl = m_lbl.group(1).strip() if m_lbl else "Reviewed"
+        used_gmail = False
+        if gmail_live and msg.gmail_message_id and not msg.is_simulated:
+            gmail_connector.apply_label(db, session_id, msg.gmail_message_id, lbl)
+            used_gmail = True
         labels = list(msg.labels or [])
         if lbl and lbl not in labels:
             labels.append(lbl)
         msg.labels = labels
-    elif tool in ("mail.send", "mail.reply", "mail.forward"):
+        return "gmail" if used_gmail else "simulated"
+
+    if tool in ("mail.send", "mail.reply", "mail.forward"):
+        dispatch = db.scalar(select(PendingMailDispatch).where(PendingMailDispatch.action_id == action_id))
+        to_addr = dispatch.recipient if dispatch else (msg.sender if msg and tool == "mail.reply" else resource)
         m_subj = _KV_SUBJECT.search(args or "")
         m_body = _KV_BODY.search(args or "")
-        subj = m_subj.group(1).strip() if m_subj else (f"Re: {msg.subject}" if msg and tool == "mail.reply" else "TaskVeil Simulated Email")
-        body = m_body.group(1).strip() if m_body else "[Simulated message content]"
+        subj = (dispatch.subject if dispatch and dispatch.subject else None) or (
+            m_subj.group(1).strip() if m_subj else (f"Re: {msg.subject}" if msg and tool == "mail.reply" else "TaskVeil Email")
+        )
+        body = (dispatch.body if dispatch and dispatch.body else None) or (
+            m_body.group(1).strip() if m_body else "[Message content]"
+        )
+        thread_id = (dispatch.thread_id if dispatch else None) or (msg.gmail_thread_id if msg and tool == "mail.reply" else None)
+        if dispatch is not None:
+            db.execute(delete(PendingMailDispatch).where(PendingMailDispatch.action_id == action_id))
+
+        if gmail_live:
+            gid = gmail_connector.send_message(db, session_id, to=to_addr, subject=subj, body=body, thread_id=thread_id)
+            db.add(
+                EmailMessage(
+                    session_id=session_id,
+                    gmail_message_id=gid or None,
+                    gmail_thread_id=thread_id,
+                    sender=cred.gmail_address or "me",
+                    recipient=to_addr[:160],
+                    subject=subj[:300],
+                    body=body[:2000],
+                    folder="sent",
+                    labels=["SENT"],
+                    is_simulated=False,
+                )
+            )
+            return "gmail"
+
         db.add(
             EmailMessage(
                 session_id=session_id,
                 sender="user@taskveil.local",
-                recipient=resource[:160],
+                recipient=to_addr[:160],
                 subject=subj[:300],
                 body=body[:2000],
                 folder="sent",
@@ -87,3 +146,6 @@ def apply_mailbox_effect(db: Session, session_id: str, tool: str, resource: str,
                 is_simulated=True,
             )
         )
+        return "simulated"
+
+    return "simulated"

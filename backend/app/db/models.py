@@ -151,11 +151,13 @@ class AuditLog(Base):
 
 
 class EmailMessage(Base):
-    """Simulated mailbox item scoped to a demo session. Never accessed directly by Gmail OAuth tokens."""
+    """Mailbox item scoped to a demo session (either simulated fixture or synced from Gmail API)."""
     __tablename__ = "email_messages"
     __table_args__ = (Index("ix_emails_session_received", "session_id", "received_at"),)
     id: Mapped[str] = _pk()
     session_id: Mapped[str] = _sid()
+    gmail_message_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    gmail_thread_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     sender: Mapped[str] = mapped_column(String(160))
     recipient: Mapped[str] = mapped_column(String(160), default="user@taskveil.local")
     subject: Mapped[str] = mapped_column(String(300))
@@ -171,3 +173,31 @@ class EmailMessage(Base):
     draft_reply: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_simulated: Mapped[bool] = mapped_column(Boolean, default=True)
     received_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class GmailCredential(Base):
+    """Server-side Google OAuth 2.0 tokens for a session. Never exposed to the AI agent or frontend."""
+    __tablename__ = "gmail_credentials"
+    id: Mapped[str] = _pk()
+    session_id: Mapped[str] = mapped_column(String(32), ForeignKey("demo_sessions.id", ondelete="CASCADE"), unique=True)
+    gmail_address: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    access_token_enc: Mapped[str] = mapped_column(Text, default="")
+    refresh_token_enc: Mapped[str] = mapped_column(Text, default="")
+    token_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    scopes: Mapped[str] = mapped_column(Text, default="")
+    oauth_state: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    code_verifier: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    connected: Mapped[bool] = mapped_column(Boolean, default=False)
+    connected_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class PendingMailDispatch(Base):
+    """Short-lived unmasked mail payload for Gmail API execution after human approval; deleted on close."""
+    __tablename__ = "pending_mail_dispatches"
+    id: Mapped[str] = _pk()
+    session_id: Mapped[str] = _sid()
+    action_id: Mapped[str] = mapped_column(String(32), ForeignKey("tool_actions.id", ondelete="CASCADE"), unique=True)
+    recipient: Mapped[str] = mapped_column(String(160))
+    subject: Mapped[str] = mapped_column(String(300), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    thread_id: Mapped[str | None] = mapped_column(String(120), nullable=True)

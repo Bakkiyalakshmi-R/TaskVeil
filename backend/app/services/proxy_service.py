@@ -11,14 +11,15 @@ action binding, engine re-run), so an approval can never bypass a hard restricti
 from __future__ import annotations
 
 import logging
+import re
 from datetime import timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db.base import utcnow
-from app.db.models import Agent, ApprovalRequest, DemoSession, Policy, SecurityDecision, Task, ToolAction
+from app.db.models import Agent, ApprovalRequest, DemoSession, EmailMessage, PendingMailDispatch, Policy, SecurityDecision, Task, ToolAction
 from app.errors import AppError, not_found
 from app.security import pipeline
 from app.security.hashing import action_hash, recipient_keys, sha256_hex, task_mac, verify_task_mac
@@ -140,6 +141,21 @@ def submit_action(db: Session, sess: DemoSession, *, task_id: str, agent_id: str
             expires_at=utcnow() + timedelta(minutes=s.approval_ttl_minutes),
         )
         db.add(approval)
+        if tool in ("mail.send", "mail.reply", "mail.forward"):
+            m_eid = re.search(r"\bemail_id=([A-Za-z0-9_-]{1,32})", args)
+            m_subj = re.search(r"\bsubject=([^;]{1,200})", args)
+            m_body = re.search(r"\bbody=(.+)$", args)
+            ref_msg = db.scalar(select(EmailMessage).where(EmailMessage.id == m_eid.group(1), EmailMessage.session_id == sess.id)) if m_eid else None
+            db.add(
+                PendingMailDispatch(
+                    session_id=sess.id,
+                    action_id=action.id,
+                    recipient=resource[:160],
+                    subject=(m_subj.group(1).strip() if m_subj else (f"Re: {ref_msg.subject}" if ref_msg and tool == "mail.reply" else ""))[:300],
+                    body=(m_body.group(1).strip() if m_body else "")[:2000],
+                    thread_id=ref_msg.gmail_thread_id if ref_msg and tool == "mail.reply" else None,
+                )
+            )
 
     # Audit BEFORE execution: if this raises, the transaction rolls back and nothing runs.
     audit_service.append(db, sess.id, agent_name=agent.name, task_id=task.id, task_text=task.text, action_id=action.id,
@@ -147,9 +163,8 @@ def submit_action(db: Session, sess: DemoSession, *, task_id: str, agent_id: str
                          details={"matched_policies": ev.matched_policies, "scope_match": ev.scope_match, "findings": findings})
     if ev.decision == "ALLOW":
         result = executors.execute(tool, resource)
-        if tool.startswith("mail."):
-            executors.apply_mailbox_effect(db, sess.id, tool, res_red, args_red)
-        action.decision.execution_state = "Executed (simulated)"
+        exec_mode = executors.apply_mailbox_effect(db, sess.id, action.id, tool, res_red, args_red) if tool.startswith("mail.") else "simulated"
+        action.decision.execution_state = "Executed (Gmail API)" if exec_mode == "gmail" else "Executed (simulated)"
         action.decision.reasons = [*action.decision.reasons, result]
     db.commit()
     return action
@@ -179,6 +194,8 @@ def _close(db: Session, sess: DemoSession, a: ApprovalRequest, status: str, note
     a.status, a.decided_at, a.decided_by, a.outcome_note = status, utcnow(), "demo-user", note[:300]
     act.status = {"approved": "approved", "rejected": "rejected"}.get(status, "invalidated")
     act.decision.execution_state = {"approved": "Executed (simulated) after approval", "rejected": "Rejected by reviewer"}.get(status, "Halted: approval invalidated")
+    if status != "approved":
+        db.execute(delete(PendingMailDispatch).where(PendingMailDispatch.action_id == act.id))
     audit_service.append(db, sess.id, agent_name=act.agent.name, task_id=act.task_id, task_text=act.task.text, action_id=act.id,
                          action_label=_action_label(act.tool, act.resource_redacted), decision=audit_decision, reason=reason,
                          risk=act.decision.risk_level, details={"approval": a.req_code, "outcome": status})
@@ -220,6 +237,8 @@ def approve(db: Session, sess: DemoSession, approval_id: str) -> ApprovalRequest
     _close(db, sess, a, "approved", "Approved by human reviewer after revalidation.", "ALLOW", "Approved by human reviewer after revalidation.")
     executors.execute(act.tool, act.resource_redacted)
     if act.tool.startswith("mail."):
-        executors.apply_mailbox_effect(db, sess.id, act.tool, act.resource_redacted, act.args_redacted)
+        exec_mode = executors.apply_mailbox_effect(db, sess.id, act.id, act.tool, act.resource_redacted, act.args_redacted)
+        if exec_mode == "gmail":
+            act.decision.execution_state = "Executed (Gmail API) after approval"
     db.commit()
     return a

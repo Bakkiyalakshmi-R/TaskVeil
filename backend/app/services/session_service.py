@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db.base import utcnow
-from app.db.models import Agent, ApprovalRequest, AuditLog, DemoSession, EmailMessage, Policy, Task, ToolAction
+from app.db.models import Agent, ApprovalRequest, AuditLog, DemoSession, EmailMessage, GmailCredential, PendingMailDispatch, Policy, Task, ToolAction
 from app.email.mailbox import seed_mailbox
 
 log = logging.getLogger("taskveil.session")
@@ -59,7 +59,7 @@ def get_valid_session(db: Session, session_id: str | None) -> DemoSession | None
 
 def wipe_session_data(db: Session, session_id: str) -> None:
     # Child tables first (explicit, so it also works where FK cascades are not enforced).
-    for model in (AuditLog, ApprovalRequest, ToolAction, EmailMessage, Task, Policy, Agent):
+    for model in (AuditLog, ApprovalRequest, PendingMailDispatch, ToolAction, EmailMessage, GmailCredential, Task, Policy, Agent):
         db.execute(delete(model).where(model.session_id == session_id))
 
 

@@ -47,7 +47,7 @@ export function ApprovalCentre() {
                   Risk: <RiskText risk={r.action.decision.risk_level} />
                 </span>
                 {r.action.tool.startsWith('mail.') && (
-                  <span className="border border-stone bg-white px-2 py-0.5 font-mono text-[11px] text-muted">SIMULATED MAILBOX</span>
+                  <span className="border border-stone bg-white px-2 py-0.5 font-mono text-[11px] text-muted">EMAIL GATEWAY</span>
                 )}
               </div>
               <span className="bg-amber-tint px-2 py-1 font-mono text-[11px] tracking-wider text-amber-ink">REQUIRE APPROVAL</span>

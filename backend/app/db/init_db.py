@@ -18,3 +18,11 @@ def init_db() -> None:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE tool_actions ADD COLUMN idempotency_key VARCHAR(64)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_tool_actions_idempotency_key ON tool_actions (idempotency_key)"))
+    if insp.has_table("email_messages"):
+        ecols = {c["name"] for c in insp.get_columns("email_messages")}
+        with engine.begin() as conn:
+            if "gmail_message_id" not in ecols:
+                conn.execute(text("ALTER TABLE email_messages ADD COLUMN gmail_message_id VARCHAR(120)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_email_messages_gmail_message_id ON email_messages (gmail_message_id)"))
+            if "gmail_thread_id" not in ecols:
+                conn.execute(text("ALTER TABLE email_messages ADD COLUMN gmail_thread_id VARCHAR(120)"))

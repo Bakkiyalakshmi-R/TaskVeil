@@ -1,6 +1,6 @@
 import type {
   Agent, ApprovalRequest, AuditEntry, AuditFilters, AuditVerification,
-  DashboardStats, EmailMessage, EmailMode, EmailTool, EmailTriageResult,
+  DashboardStats, EmailMessage, EmailMode, EmailSyncResult, EmailTool, EmailTriageResult,
   Policy, Scenario, ScenarioRun, SettingsInfo, Task,
   TimelineEvent, ToolAction,
 } from './types'
@@ -128,6 +128,9 @@ export const api = {
   },
   email: {
     mode: () => request<EmailMode>('/email/mode'),
+    oauthStart: () => request<{ auth_url: string }>('/email/oauth/start'),
+    oauthDisconnect: () => request<void>('/email/oauth/disconnect', json('POST')),
+    sync: () => request<EmailSyncResult>('/email/sync', json('POST')),
     list: (folder?: string) => request<EmailMessage[]>(`/email/messages${qs({ folder })}`),
     create: (body: { sender: string; subject: string; body: string }) => request<EmailMessage>('/email/messages', json('POST', body)),
     analyze: (id: string) => request<EmailMessage>(`/email/analyze/${id}`, json('POST')),
