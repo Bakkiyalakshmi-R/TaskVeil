@@ -1,4 +1,4 @@
-import { ClipboardCheck, Eye, FlaskConical, LayoutGrid, Menu, ScrollText, Settings, ShieldCheck, X } from 'lucide-react'
+import { ClipboardCheck, Eye, FlaskConical, LayoutGrid, Mail, Menu, ScrollText, Settings, ShieldCheck, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../../lib/api'
@@ -8,6 +8,7 @@ const nav = [
   { to: '/monitoring', label: 'Agent Monitoring', icon: Eye },
   { to: '/policies', label: 'Policy Engine', icon: ShieldCheck },
   { to: '/approvals', label: 'Approval Centre', icon: ClipboardCheck, badge: true },
+  { to: '/email', label: 'Email Agent', icon: Mail },
   { to: '/audit', label: 'Audit Logs', icon: ScrollText },
   { to: '/playground', label: 'Testing Playground', icon: FlaskConical },
 ]

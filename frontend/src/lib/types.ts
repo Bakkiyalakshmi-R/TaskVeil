@@ -149,3 +149,36 @@ export interface SettingsInfo {
   database: string
   integrity_note: string
 }
+
+export type EmailCategory = 'Work' | 'Personal' | 'Important' | 'Promotions' | 'Suspicious'
+export type EmailTool = 'mail.send' | 'mail.reply' | 'mail.forward' | 'mail.archive' | 'mail.delete' | 'mail.label'
+
+export interface EmailMessage {
+  id: string
+  sender: string
+  recipient: string
+  subject: string
+  body: string
+  folder: 'inbox' | 'sent' | 'archived' | 'trash'
+  labels: string[]
+  category?: EmailCategory | null
+  priority?: RiskLevel | null
+  summary?: string | null
+  important_dates: string[]
+  action_items: string[]
+  reminder_text?: string | null
+  draft_reply?: string | null
+  is_simulated: boolean
+  received_at: string
+}
+
+export interface EmailMode {
+  mode: 'simulated' | 'gmail'
+  gmail_connected: boolean
+  notice: string
+}
+
+export interface EmailTriageResult {
+  emails: EmailMessage[]
+  actions: ToolAction[]
+}

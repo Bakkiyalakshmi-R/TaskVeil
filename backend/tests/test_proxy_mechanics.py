@@ -202,7 +202,7 @@ def test_settings_actions_need_confirmation_and_work(api, engine):
     assert api.post("/settings/clear-audit", {"confirm": True}).status_code == 204
     assert api.get("/audit").json() == [] and api.get("/audit/verify").json()["valid"] is True
     assert api.post("/settings/reset-demo", {"confirm": True}).status_code == 204
-    assert api.get("/actions").json() == [] and len(api.get("/agents").json()) == 4 and len(api.get("/policies").json()) == 6
+    assert api.get("/actions").json() == [] and len(api.get("/agents").json()) == 5 and len(api.get("/policies").json()) == 9
 
 
 def test_stats_come_from_records(api, engine):

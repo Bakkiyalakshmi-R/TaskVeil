@@ -8,11 +8,12 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db.base import utcnow
-from app.db.models import Agent, ApprovalRequest, AuditLog, DemoSession, Policy, Task, ToolAction
+from app.db.models import Agent, ApprovalRequest, AuditLog, DemoSession, EmailMessage, Policy, Task, ToolAction
+from app.email.mailbox import seed_mailbox
 
 log = logging.getLogger("taskveil.session")
 
-DEFAULT_AGENTS = ["Doc-Summarizer-02", "Comms-Relay-01", "Repo-Auditor-04", "DB-Analyst-03"]
+DEFAULT_AGENTS = ["Doc-Summarizer-02", "Comms-Relay-01", "Repo-Auditor-04", "DB-Analyst-03", "Mail-Guardian-05"]
 
 # (code, kind, effect, tool_pattern, resource_pattern, description, priority)
 DEFAULT_POLICIES = [
@@ -20,6 +21,9 @@ DEFAULT_POLICIES = [
     ("POL-SSH-01", "restrict_resource", "BLOCK", "*", "~/.ssh/*", "Deny access to SSH keys and config.", 11),
     ("POL-SENS-01", "block_sensitive_egress", "BLOCK", "*", "*", "Block external transfers that contain secrets or credentials.", 20),
     ("POL-EGRESS-01", "require_approval", "REQUIRE_APPROVAL", "mail.send", "*", "External email requires human approval.", 30),
+    ("POL-MAIL-REPLY-01", "require_approval", "REQUIRE_APPROVAL", "mail.reply", "*", "Replying to an email requires human approval.", 32),
+    ("POL-MAIL-FWD-01", "require_approval", "REQUIRE_APPROVAL", "mail.forward", "*", "Forwarding an email requires human approval.", 33),
+    ("POL-MAIL-DEL-01", "require_approval", "REQUIRE_APPROVAL", "mail.delete", "*", "Deleting an email requires human approval.", 34),
     ("POL-EGRESS-02", "require_approval", "REQUIRE_APPROVAL", "http.post", "*", "Outbound HTTP POST requires human approval.", 31),
     ("POL-EXPORT-01", "require_approval", "REQUIRE_APPROVAL", "db.export_csv", "*", "Bulk data export requires human approval.", 40),
 ]
@@ -30,6 +34,7 @@ def _seed(db: Session, sess: DemoSession) -> None:
         db.add(Agent(session_id=sess.id, name=name))
     for code, kind, effect, tool, res, desc, prio in DEFAULT_POLICIES:
         db.add(Policy(session_id=sess.id, code=code, kind=kind, effect=effect, tool_pattern=tool, resource_pattern=res, description=desc, priority=prio))
+    seed_mailbox(db, sess.id)
 
 
 def create_session(db: Session) -> DemoSession:
@@ -54,7 +59,7 @@ def get_valid_session(db: Session, session_id: str | None) -> DemoSession | None
 
 def wipe_session_data(db: Session, session_id: str) -> None:
     # Child tables first (explicit, so it also works where FK cascades are not enforced).
-    for model in (AuditLog, ApprovalRequest, ToolAction, Task, Policy, Agent):
+    for model in (AuditLog, ApprovalRequest, ToolAction, EmailMessage, Task, Policy, Agent):
         db.execute(delete(model).where(model.session_id == session_id))
 
 

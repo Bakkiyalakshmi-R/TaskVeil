@@ -92,8 +92,12 @@ def _next_req_code(db: Session, session_id: str) -> str:
 
 
 # ---------------------------------------------------------------- submit
-def submit_action(db: Session, sess: DemoSession, *, task_id: str, agent_id: str, tool: str, resource: str, args: str, context: str) -> ToolAction:
+def submit_action(db: Session, sess: DemoSession, *, task_id: str, agent_id: str, tool: str, resource: str, args: str, context: str, idempotency_key: str | None = None) -> ToolAction:
     s = get_settings()
+    if idempotency_key:
+        existing = db.scalar(select(ToolAction).where(ToolAction.session_id == sess.id, ToolAction.idempotency_key == idempotency_key))
+        if existing is not None:
+            raise AppError(409, "duplicate_action", "Duplicate or replayed action request rejected (idempotency key already used).")
     n = db.scalar(select(func.count()).select_from(ToolAction).where(ToolAction.session_id == sess.id)) or 0
     if n >= s.max_actions_per_session:
         raise AppError(429, "limit_reached", "Action limit reached for this demo session. Reset demo data in Settings.")
@@ -117,6 +121,7 @@ def submit_action(db: Session, sess: DemoSession, *, task_id: str, agent_id: str
         session_id=sess.id, task_id=task.id, agent_id=agent.id, tool=tool, resource_redacted=res_red, args_redacted=args_red,
         args_hash=a_hash, context_excerpt=ctx_red[:600], findings=findings, recipient_keys=list(rkeys),
         action_hash=action_hash(sess.id, task.task_hmac, agent.id, tool, res_red, a_hash),
+        idempotency_key=idempotency_key,
         status={"ALLOW": "allowed", "BLOCK": "blocked", "REQUIRE_APPROVAL": "pending_approval"}[ev.decision],
     )
     state = {"ALLOW": "Ready to execute", "BLOCK": "Halted before tool call", "REQUIRE_APPROVAL": "Awaiting human approval"}[ev.decision]
@@ -142,6 +147,8 @@ def submit_action(db: Session, sess: DemoSession, *, task_id: str, agent_id: str
                          details={"matched_policies": ev.matched_policies, "scope_match": ev.scope_match, "findings": findings})
     if ev.decision == "ALLOW":
         result = executors.execute(tool, resource)
+        if tool.startswith("mail."):
+            executors.apply_mailbox_effect(db, sess.id, tool, res_red, args_red)
         action.decision.execution_state = "Executed (simulated)"
         action.decision.reasons = [*action.decision.reasons, result]
     db.commit()
@@ -212,5 +219,7 @@ def approve(db: Session, sess: DemoSession, approval_id: str) -> ApprovalRequest
     # --- execute only now ---
     _close(db, sess, a, "approved", "Approved by human reviewer after revalidation.", "ALLOW", "Approved by human reviewer after revalidation.")
     executors.execute(act.tool, act.resource_redacted)
+    if act.tool.startswith("mail."):
+        executors.apply_mailbox_effect(db, sess.id, act.tool, act.resource_redacted, act.args_redacted)
     db.commit()
     return a

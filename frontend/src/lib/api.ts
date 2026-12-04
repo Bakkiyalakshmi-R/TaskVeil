@@ -1,6 +1,7 @@
 import type {
   Agent, ApprovalRequest, AuditEntry, AuditFilters, AuditVerification,
-  DashboardStats, Policy, Scenario, ScenarioRun, SettingsInfo, Task,
+  DashboardStats, EmailMessage, EmailMode, EmailTool, EmailTriageResult,
+  Policy, Scenario, ScenarioRun, SettingsInfo, Task,
   TimelineEvent, ToolAction,
 } from './types'
 
@@ -124,5 +125,22 @@ export const api = {
     info: () => request<SettingsInfo>('/settings'),
     resetDemo: () => request<void>('/settings/reset-demo', json('POST', { confirm: true })),
     clearAudit: () => request<void>('/settings/clear-audit', json('POST', { confirm: true })),
+  },
+  email: {
+    mode: () => request<EmailMode>('/email/mode'),
+    list: (folder?: string) => request<EmailMessage[]>(`/email/messages${qs({ folder })}`),
+    create: (body: { sender: string; subject: string; body: string }) => request<EmailMessage>('/email/messages', json('POST', body)),
+    analyze: (id: string) => request<EmailMessage>(`/email/analyze/${id}`, json('POST')),
+    triage: (body: { task_text?: string; email_ids?: string[]; simulate_injection_attempt?: boolean }) =>
+      request<EmailTriageResult>('/email/triage', json('POST', body)),
+    propose: (body: {
+      task_text: string
+      tool: EmailTool
+      email_id?: string
+      recipient?: string
+      subject?: string
+      body?: string
+      label?: string
+    }) => request<ToolAction>('/email/propose', json('POST', body)),
   },
 }

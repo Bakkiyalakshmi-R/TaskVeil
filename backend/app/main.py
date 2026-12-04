@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api.routers import admin, core
+from app.api.routers import admin, core, email
 from app.config import get_settings
 from app.db.init_db import init_db
 from app.db.session import open_session
@@ -71,6 +71,7 @@ def create_app() -> FastAPI:
 
     app.include_router(core.router, prefix="/api/v1")
     app.include_router(admin.router, prefix="/api/v1")
+    app.include_router(email.router, prefix="/api/v1")
     return app
 
 

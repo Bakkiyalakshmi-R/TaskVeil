@@ -40,6 +40,7 @@ class ActionCreate(_Req):
     resource: str = Field(min_length=1, max_length=300)
     args: str = Field(default="", max_length=1000)
     context: str = Field(default="", max_length=2000)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=64)
 
     @field_validator("tool")
     @classmethod
@@ -242,3 +243,75 @@ class SettingsOut(BaseModel):
     environment: str
     database: str
     integrity_note: str
+
+
+# ---------------------------------------------------------------- email agent
+EmailToolT = Literal["mail.send", "mail.reply", "mail.forward", "mail.archive", "mail.delete", "mail.label"]
+
+
+class EmailCreate(_Req):
+    sender: str = Field(min_length=3, max_length=160)
+    subject: str = Field(min_length=1, max_length=300)
+    body: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("sender", "subject", "body")
+    @classmethod
+    def _email_cc(cls, v: str) -> str:
+        return _no_control(v)
+
+
+class EmailTriageRequest(_Req):
+    task_text: str = Field(default="Triage, categorize, label, and organize my inbox emails", min_length=3, max_length=500)
+    email_ids: list[str] | None = None
+    simulate_injection_attempt: bool = False
+
+    @field_validator("task_text")
+    @classmethod
+    def _tt_cc(cls, v: str) -> str:
+        return _no_control(v)
+
+
+class EmailProposeRequest(_Req):
+    task_text: str = Field(min_length=3, max_length=500)
+    tool: EmailToolT
+    email_id: str | None = Field(default=None, max_length=32)
+    recipient: str | None = Field(default=None, max_length=160)
+    subject: str = Field(default="", max_length=300)
+    body: str = Field(default="", max_length=1000)
+    label: str = Field(default="", max_length=40)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=64)
+
+    @field_validator("task_text", "subject", "body", "label")
+    @classmethod
+    def _ep_cc(cls, v: str) -> str:
+        return _no_control(v)
+
+
+class EmailOut(_Resp):
+    id: str
+    sender: str
+    recipient: str
+    subject: str
+    body: str
+    folder: str
+    labels: list[str]
+    category: str | None = None
+    priority: str | None = None
+    summary: str | None = None
+    important_dates: list[str]
+    action_items: list[str]
+    reminder_text: str | None = None
+    draft_reply: str | None = None
+    is_simulated: bool
+    received_at: datetime
+
+
+class EmailModeOut(BaseModel):
+    mode: Literal["simulated", "gmail"]
+    gmail_connected: bool
+    notice: str
+
+
+class EmailTriageOut(BaseModel):
+    emails: list[EmailOut]
+    actions: list[ToolActionOut]

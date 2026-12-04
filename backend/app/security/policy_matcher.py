@@ -17,7 +17,11 @@ _SCHEME = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*)://(.*)$", re.S)
 MAX_LEN = 600
 
 # Tools that move data out of the system. Anything matching is treated as external egress.
-EGRESS_TOOL_PATTERNS = ("mail.*", "email.*", "http.*", "https.*", "net.*", "webhook.*", "sms.*", "ftp.*", "slack.*", "upload.*", "cloud.upload")
+EGRESS_TOOL_PATTERNS = (
+    "mail.send", "mail.reply", "mail.forward",
+    "email.send", "email.reply", "email.forward",
+    "http.*", "https.*", "net.*", "webhook.*", "sms.*", "ftp.*", "slack.*", "upload.*", "cloud.upload",
+)
 
 
 def normalise_text(s: str) -> str:
@@ -131,7 +135,11 @@ def resource_matches(pattern: str, resource: str, *, fold: bool = False) -> bool
     return pat.endswith("/*") and r == pat[:-2]   # "dir/*" also covers the directory itself
 
 
-LOCAL_TOOL_PATTERNS = ("fs.*", "text.*", "markdown.*", "git.*", "db.*", "math.*", "calc.*", "vault.*", "secret.*", "secrets.*", "credential.*", "credentials.*", "keychain.*")
+LOCAL_TOOL_PATTERNS = (
+    "fs.*", "text.*", "markdown.*", "git.*", "db.*", "math.*", "calc.*",
+    "mail.archive", "mail.label", "mail.read", "mail.list", "mail.delete",
+    "vault.*", "secret.*", "secrets.*", "credential.*", "credentials.*", "keychain.*",
+)
 
 
 def is_egress(tool: str) -> bool:

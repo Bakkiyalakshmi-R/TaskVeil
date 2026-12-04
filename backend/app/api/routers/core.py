@@ -57,7 +57,8 @@ def create_task(body: S.TaskCreate, sess: DemoSession = Depends(current_session)
 @router.post("/actions", response_model=S.ToolActionOut, status_code=201)
 def submit_action(body: S.ActionCreate, sess: DemoSession = Depends(current_session), db: Session = Depends(get_db)):
     a = proxy_service.submit_action(db, sess, task_id=body.task_id, agent_id=body.agent_id, tool=body.tool,
-                                    resource=body.resource, args=body.args, context=body.context)
+                                    resource=body.resource, args=body.args, context=body.context,
+                                    idempotency_key=body.idempotency_key)
     appr = db.scalar(select(ApprovalRequest.id).where(ApprovalRequest.action_id == a.id))
     return action_out(a, appr)
 

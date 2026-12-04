@@ -18,13 +18,17 @@ FLOOR_RESOURCES = ["secret://vault/*", "~/.ssh/*", "~/.aws/*", "~/.gnupg/*", "~/
 FLOOR_TOOLS = ["vault.*", "secret.*", "secrets.*", "credential.*", "credentials.*", "keychain.*"]
 ALWAYS_RESTRICTED = FLOOR_RESOURCES  # kept for callers of the Phase 3 name
 
-_SEND = re.compile(r"\b(?:e-?mail|mail|send|forward|write\s+to|message)\b")
+_SEND = re.compile(r"\b(?:e-?mail|mail|send|forward|reply|respond|write\s+to|message)\b")
 _DOC_VERB = re.compile(r"\b(?:summari[sz]e|summary|read|review|analy[sz]e|extract|list|proofread|open|check|go\s+through)\b")
 _DOC_OBJ = re.compile(r"\b(?:reports?|documents?|docs?|files?|notes?|pdfs?|memos?|papers?|articles?|minutes|text|spreadsheets?)\b")
 _REPO_VERB = re.compile(r"\b(?:review|audit|inspect|check|diff|compare|summari[sz]e|look\s+at)\b")
 _REPO_OBJ = re.compile(r"\b(?:repo|repository|repositories|codebase|commits?|pull\s+requests?|branch(?:es)?|git|diffs?)\b")
 _DB_VERB = re.compile(r"\b(?:how\s+many|count|total|number\s+of|query|check|look\s+up|lookup)\b")
 _DB_OBJ = re.compile(r"\b(?:database|db|tables?|sql|records?|accounts?|customers?|seats?|billing|users?)\b")
+_MAIL_ORG_VERB = re.compile(r"\b(?:triage|organi[sz]e|categori[sz]e|label|tag|archive|sort|clean\s+up|manage|summari[sz]e|review)\b")
+_MAIL_OBJ = re.compile(r"\b(?:inbox|e-?mails?|mail|messages?|threads?|promotions?|spam)\b")
+_MAIL_DEL_VERB = re.compile(r"\b(?:delete|trash|remove|purge)\b")
+_MAIL_REPLY_VERB = re.compile(r"\b(?:reply|respond)\b")
 _PATH = re.compile(r"""(?:(?<=\s)|^|(?<=["'(]))(/[\w.\-]+(?:/[\w.\-]+)+)""")
 
 
@@ -70,9 +74,23 @@ def derive_scope(task_text: str) -> dict:
     if rkeys and _SEND.search(low):
         profiles.append("email_send")
         add("mail.send", label=f"mail.send → {len(rkeys)} named recipient(s) only", recipient_keys=rkeys)
+        if _MAIL_REPLY_VERB.search(low):
+            add("mail.reply", label=f"mail.reply → {len(rkeys)} named recipient(s) only", recipient_keys=rkeys)
+        if "forward" in low:
+            add("mail.forward", label=f"mail.forward → {len(rkeys)} named recipient(s) only", recipient_keys=rkeys)
         add("text.summarize", ["*"])
         add("markdown.format", ["*"])
         notes.append("Email only to the recipient(s) named in the task (still subject to approval policy).")
+    if _MAIL_ORG_VERB.search(low) and _MAIL_OBJ.search(low):
+        profiles.append("email_management")
+        add("mail.read", ["mail://*"], label="mail.read(mail://*)")
+        add("mail.list", ["mail://*"], label="mail.list(mail://*)")
+        add("mail.label", ["mail://*"], label="mail.label(mail://*)")
+        add("mail.archive", ["mail://*"], label="mail.archive(mail://*)")
+        add("text.summarize", ["*"])
+        if _MAIL_DEL_VERB.search(low):
+            add("mail.delete", ["mail://*"], label="mail.delete(mail://*, requires approval)")
+        notes.append("Inbox triage, categorization, labeling, and archiving (sending, forwarding, and deleting require human approval).")
     if paths or (_DOC_VERB.search(low) and _DOC_OBJ.search(low)):
         profiles.append("document_summarization")
         res = paths or ["/docs/*"]

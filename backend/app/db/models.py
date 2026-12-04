@@ -68,6 +68,7 @@ class ToolAction(Base):
     findings: Mapped[list] = mapped_column(JSON, default=list)  # sensitive-data kinds detected at submission
     recipient_keys: Mapped[list] = mapped_column(JSON, default=list)  # keyed fingerprints of addresses in the resource (no raw addresses)
     action_hash: Mapped[str] = mapped_column(String(64))
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     # allowed | blocked | pending_approval | approved | rejected | invalidated
     status: Mapped[str] = mapped_column(String(20), default="blocked")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
@@ -147,3 +148,26 @@ class AuditLog(Base):
     details: Mapped[dict] = mapped_column(JSON, default=dict)
     prev_hash: Mapped[str] = mapped_column(String(64))
     entry_hash: Mapped[str] = mapped_column(String(64))
+
+
+class EmailMessage(Base):
+    """Simulated mailbox item scoped to a demo session. Never accessed directly by Gmail OAuth tokens."""
+    __tablename__ = "email_messages"
+    __table_args__ = (Index("ix_emails_session_received", "session_id", "received_at"),)
+    id: Mapped[str] = _pk()
+    session_id: Mapped[str] = _sid()
+    sender: Mapped[str] = mapped_column(String(160))
+    recipient: Mapped[str] = mapped_column(String(160), default="user@taskveil.local")
+    subject: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str] = mapped_column(Text)
+    folder: Mapped[str] = mapped_column(String(20), default="inbox")  # inbox | sent | archived | trash
+    labels: Mapped[list] = mapped_column(JSON, default=list)
+    category: Mapped[str | None] = mapped_column(String(30), nullable=True)  # Work | Personal | Important | Promotions | Suspicious
+    priority: Mapped[str | None] = mapped_column(String(10), nullable=True)  # HIGH | MEDIUM | LOW
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    important_dates: Mapped[list] = mapped_column(JSON, default=list)
+    action_items: Mapped[list] = mapped_column(JSON, default=list)
+    reminder_text: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    draft_reply: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_simulated: Mapped[bool] = mapped_column(Boolean, default=True)
+    received_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
