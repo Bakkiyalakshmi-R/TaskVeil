@@ -93,7 +93,7 @@ def get_credential(db: Session, session_id: str) -> GmailCredential | None:
     return db.scalar(select(GmailCredential).where(GmailCredential.session_id == session_id))
 
 
-def build_auth_url(db: Session, session_id: str) -> str:
+def build_auth_url(db: Session, session_id: str, frontend_origin: str | None = None) -> str:
     cfg = get_settings()
     if not cfg.gmail_oauth_configured:
         raise AppError(
@@ -101,7 +101,9 @@ def build_auth_url(db: Session, session_id: str) -> str:
             "gmail_oauth_not_configured",
             "Google OAuth 2.0 is not configured on the server. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.",
         )
-    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(24)
+    origin = (frontend_origin or cfg.frontend_url).rstrip("/")
+    state = f"{nonce}|{origin}" if len(f"{nonce}|{origin}") <= 128 else nonce
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
 
@@ -172,6 +174,14 @@ def exchange_code(db: Session, *, state: str, code: str) -> GmailCredential:
     cred.connected_at = utcnow()
     db.commit()
     return cred
+
+
+def extract_origin_from_state(state: str | None, default_url: str) -> str:
+    if state and "|" in state:
+        _, _, origin = state.partition("|")
+        if re.match(r"^https?://(localhost|127\.0\.0\.1)(:\d{1,5})?$", origin):
+            return origin
+    return default_url
 
 
 def disconnect(db: Session, session_id: str) -> None:

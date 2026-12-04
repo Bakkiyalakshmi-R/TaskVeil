@@ -128,7 +128,7 @@ export const api = {
   },
   email: {
     mode: () => request<EmailMode>('/email/mode'),
-    oauthStart: () => request<{ auth_url: string }>('/email/oauth/start'),
+    oauthStart: () => request<{ auth_url: string }>(`/email/oauth/start?frontend_origin=${encodeURIComponent(window.location.origin)}`),
     oauthDisconnect: () => request<void>('/email/oauth/disconnect', json('POST')),
     sync: () => request<EmailSyncResult>('/email/sync', json('POST')),
     list: (folder?: string) => request<EmailMessage[]>(`/email/messages${qs({ folder })}`),

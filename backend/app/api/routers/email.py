@@ -6,6 +6,7 @@ Gmail OAuth tokens or calls Gmail API directly.
 """
 from __future__ import annotations
 
+import re
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Query
@@ -52,9 +53,17 @@ def email_mode(sess: DemoSession = Depends(current_session), db: Session = Depen
     )
 
 
+_LOCAL_ORIGIN = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d{1,5})?$")
+
+
 @router.get("/oauth/start", response_model=S.OAuthUrlOut)
-def oauth_start(sess: DemoSession = Depends(current_session), db: Session = Depends(get_db)):
-    return S.OAuthUrlOut(auth_url=gmail_connector.build_auth_url(db, sess.id))
+def oauth_start(
+    frontend_origin: str | None = Query(default=None),
+    sess: DemoSession = Depends(current_session),
+    db: Session = Depends(get_db),
+):
+    safe_origin = frontend_origin.rstrip("/") if frontend_origin and _LOCAL_ORIGIN.match(frontend_origin.rstrip("/")) else None
+    return S.OAuthUrlOut(auth_url=gmail_connector.build_auth_url(db, sess.id, frontend_origin=safe_origin))
 
 
 @router.get("/oauth/callback")
@@ -65,7 +74,8 @@ def oauth_callback(
     db: Session = Depends(get_db),
 ):
     cfg = get_settings()
-    target = f"{cfg.frontend_url}/email"
+    origin = gmail_connector.extract_origin_from_state(state, cfg.frontend_url)
+    target = f"{origin}/email"
     if error:
         return RedirectResponse(f"{target}?{urlencode({'gmail_error': error})}")
     if not code or not state:
